@@ -200,6 +200,25 @@ The bundled `foundry` MCP server (`mcp/draft-mcp.js`) exposes:
 | `update_story`      | Patch arbitrary story fields (points, labels, …).               |
 | `library_write`     | Create or update a Library wiki page by (project, slug).        |
 
+### Craft apps (EP-19)
+
+When a project has a craft app enabled (Figcraft first), the `context`
+tool's project section carries a **Craft apps** block, and these five
+tools drive it through Draft's gateway. They are app-agnostic, so the next
+ArtCraft app needs no plugin release.
+
+| Tool          | What it does                                                                  |
+| ------------- | ----------------------------------------------------------------------------- |
+| `craft_tools` | The app's tools and argument schemas, after Foundry's policy.                 |
+| `craft_open`  | Open a session on a story: a new document, or an existing one by id.         |
+| `craft_call`  | Run one app tool. The app's result comes back unchanged, images as images.    |
+| `craft_save`  | Save the document as a new version on the story, with an optional label.     |
+| `craft_close` | End the session (does not save).                                              |
+
+Agents never see a runner address or secret: every call goes to Draft,
+which checks the command policy, forwards it, and records it.
+`scripts/test-craft-tools.js` runs these tools against a stub API.
+
 The server is dependency-free: it implements the MCP stdio transport
 directly and uses Node's global `fetch`. One upside of going through
 the server instead of raw `curl` — Node's resolver handles DNS, so
@@ -217,9 +236,13 @@ the diff since claim is PATCHed onto the story as `agent_tokens_used`
 completed story actually cost. `restart` re-seeds the snapshot so
 the next finish reports only post-restart spend; `block` / `unblock`
 leave it alone so a story that finishes after a block-then-unblock
-cycle still captures total spend since the original claim. Snapshots
-live in `~/.claude/foundry-draft-plugin/<session-id>.json` and are
-dropped on a successful finish. The whole path is best-effort and
+cycle still captures total spend since the original claim. A
+**handoff** reports too (#660): `update_story` with a patch that moves
+`owner_id` to anyone else (another agent, or null) carries the same
+diff in that same PATCH, so a PM or Architect lane that hands a story
+on is credited rather than silently dropped. Snapshots live in
+`~/.claude/foundry-draft-plugin/<session-id>.json` and are dropped on a
+successful finish or handoff. The whole path is best-effort and
 silent: outside Claude Code (no transcript file findable) every
 step short-circuits to a no-op, and a failed PATCH at finish is
 logged to stderr but doesn't block the actual transition.
