@@ -389,6 +389,24 @@ async function step(name, fn) {
     assert.deepStrictEqual(sessionFiles(), []);
   });
 
+  await step("a server that exits after the session moved on leaves the new lease alone", async () => {
+    const a = startServer({ key: "foundry" });
+    const b = startServer({ key: "draft" });
+    await a.rpc("initialize", {});
+    await b.rpc("initialize", {});
+    assert.ok(!(await a.call("foundry_claim", { agent: "Architect" })).error);
+    // The same session switches agents through its other server, then the
+    // first server exits before its next heartbeat would notice.
+    assert.ok(!(await b.call("foundry_claim", { agent: "Coder" })).error);
+    await a.close();
+    assert.deepStrictEqual(sessionFiles(), [`${process.pid}.json`], "b's file survives a's exit");
+    const q = await b.call("queue");
+    assert.ok(!q.error, q.text);
+    assert.strictEqual(state.leases.find((x) => x.id === JSON.parse(q.text).who).agent, "u-code");
+    assert.ok(!(await b.call("foundry_release")).error);
+    await b.close();
+  });
+
   await step("a release from outside the server is final: no heartbeat re-claims it", async () => {
     const s = startServer();
     await s.rpc("initialize", {});
