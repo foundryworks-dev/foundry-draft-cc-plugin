@@ -16,17 +16,17 @@ drive everything below.
 
 ## Configuration
 
-Same env as `/foundry:work`:
+Same as `/foundry:work`:
 
-- `FOUNDRY_API_KEY` — the workspace agent API key. If it's not set in the
-  environment, resolve it from the registry: run
+- **Credential.** The MCP tools use this session's credential:
+  `FOUNDRY_API_KEY` if it is set (CI, headless), otherwise the agent picked
+  with `/foundry:start`. If a tool says "No Foundry agent selected", tell the
+  user to run `/foundry:start` and stop.
+- For REST calls (the background poller, for example), get the same
+  credential with
   `node "${CLAUDE_PLUGIN_ROOT}/scripts/foundry-registry.js" resolve`, which
-  prints `FOUNDRY_API_KEY<TAB>FOUNDRY_API_URL` (the env value if set, otherwise a
-  lease claimed via `/foundry:agents`) — use that for the REST calls. If it exits
-  non-zero (no key set and nothing claimed), tell the user to run
-  `/foundry:agents` or export `FOUNDRY_API_KEY`, and stop.
-- `FOUNDRY_API_URL` (optional) — defaults to
-  `https://app.foundryworks.dev`.
+  prints `KEY<TAB>URL`. Exit 4 means no credential: tell the user to run
+  `/foundry:start`, and stop.
 
 ## 1. Load the workflow instructions — first, every time
 

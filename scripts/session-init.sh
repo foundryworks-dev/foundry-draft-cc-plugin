@@ -1,10 +1,11 @@
 #!/usr/bin/env bash
 # SessionStart hook for the Foundry/Draft plugin.
 #
-# Stays completely silent unless a workspace key is set in the
-# environment — so it adds zero noise to sessions whose repo isn't
-# connected to a Draft workspace. When the key IS present, it injects
-# a short notice that the /foundry commands are available.
+# Stays completely silent unless this machine uses Foundry: a workspace
+# key in the environment, or the foundry CLI / a `foundry login`. So it
+# adds zero noise to sessions whose repo isn't connected to a Draft
+# workspace. With a key it lists the /foundry commands; without one it
+# points to /foundry:start, which signs the session in as an agent (#699).
 #
 # FOUNDRY_API_KEY / FOUNDRY_API_URL are the current names; the DRAFT_*
 # ones are still honored and are not going away (#456).
@@ -19,20 +20,22 @@ set -uo pipefail
 API_KEY="${FOUNDRY_API_KEY:-${DRAFT_API_KEY:-}}"
 
 if [ -z "$API_KEY" ]; then
-  # No explicit key. If the Foundry Agent Registry daemon is running, the
-  # operator can pick + claim an agent key from it instead (#194) — advertise
-  # that path. Otherwise stay completely silent (repo isn't Draft-connected).
+  # No key: the operator signs this session in as an agent with
+  # /foundry:start (#699). Say so only where Foundry is in use (the CLI is
+  # installed, or someone has run `foundry login`); otherwise stay silent.
   FOUNDRY_ROOT="${FOUNDRY_HOME:-$HOME/.foundry}"
-  if [ -f "$FOUNDRY_ROOT/daemon.json" ]; then
+  if command -v foundry >/dev/null 2>&1 || [ -x "$HOME/.local/bin/foundry" ] \
+    || ls "$FOUNDRY_ROOT"/credentials/*.json >/dev/null 2>&1; then
     cat <<EOF
-A Foundry Agent Registry daemon is running, but no FOUNDRY_API_KEY is set.
+Foundry is set up on this machine, but this session hasn't picked an agent
+to work as.
 
-- \`/foundry:agents\` — pick an agent key from the registry and claim it for
-  this session. Then use \`/foundry:queue\` / \`/foundry:work\` / \`/foundry:watch\`
-  as that agent.
+- \`/foundry:start\` — pick a project and an agent (one question if this
+  repo has used one before), then optionally start the watch loop. After
+  that, \`/foundry:queue\` / \`/foundry:work\` / \`/foundry:watch\` work as
+  that agent.
 
-(If you'd rather key the session directly, export FOUNDRY_API_KEY and the
-registry step is skipped entirely. The legacy DRAFT_API_KEY also works.)
+Do not run /foundry:start unprompted — wait for the user to ask.
 EOF
   fi
   exit 0

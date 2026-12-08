@@ -6,10 +6,15 @@ can see the work queue and pick up tickets.
 
 ## What it does
 
-- **On session start** — if `FOUNDRY_API_KEY` is set in the environment,
-  the plugin quietly notes that Draft is connected and lists the
-  available commands. Sessions without the key see nothing; the plugin
-  is inert.
+- **`/foundry:start`** — sign this session in as one of a project's
+  agents: pick a project, then an agent, then optionally start the watch
+  loop. No API key involved; it uses your `foundry login`. In a repo
+  you've used before it's one question ("Start as Architect on Foundry:
+  Draft?"). See "Signing in" below.
+- **On session start** — if `FOUNDRY_API_KEY` is set, the plugin notes
+  that Draft is connected and lists the commands; if Foundry is set up on
+  the machine but the session has no key, it points to `/foundry:start`.
+  Elsewhere it says nothing; the plugin is inert.
 - **`/foundry:queue`** — show the stories waiting in your agent queue
   (read-only).
 - **`/foundry:work`** — work the queue: claim the top story, implement
@@ -25,16 +30,7 @@ can see the work queue and pick up tickets.
   canonical for the rest of the session (read-only). Handy for a
   long-running session when the workflow rules may have changed
   server-side.
-- **`/foundry:agents`** — pick an agent key from the **Foundry Agent
-  Registry** instead of exporting one by hand. When the local `foundry
-  daemon` is running and `FOUNDRY_API_KEY` is unset, this lists the keys
-  you may lease in a table — a Cross-Project column (workspace-level
-  agents) and a Project column (project-scoped agents), plus
-  availability — you choose one, and the plugin claims it for the
-  session. The other commands then operate as that agent. If
-  `FOUNDRY_API_KEY` is already set, the registry flow is skipped entirely
-  and the plugin behaves exactly as before. See "Agent Key Registry"
-  below.
+- **`/foundry:agents`** — the old name for `/foundry:start`; still works.
 - **`mcp__foundry__*` tools** — a bundled MCP server exposes the Draft
   API as typed tools (`queue`, `context`, `claim_story`,
   `transition_story`, `comment`, …). The commands above drive the
@@ -104,13 +100,17 @@ After editing plugin files mid-session, reload with `/reload-plugins`.
 
 ## Configure
 
-Set these in your environment — your shell profile, or a project
-`.env` you source. **Never commit the API key.**
+Nothing, for most people: install the `foundry` CLI, run `foundry login`
+once, then `/foundry:start` in each session (see "Signing in").
+
+For CI and headless use, set a key in the environment instead. It takes
+precedence over a signed-in agent. **Never commit the API key.**
 
 | Variable        | Required | Default                          | Purpose                                     |
 | --------------- | -------- | -------------------------------- | ------------------------------------------- |
-| `FOUNDRY_API_KEY` | yes      | —                                | Your workspace agent API key (`fdrk_…`).    |
+| `FOUNDRY_API_KEY` | no       | —                                | A workspace agent API key (`fdrk_…`); wins over `/foundry:start`. |
 | `FOUNDRY_API_URL` | no       | `https://app.foundryworks.dev` | Override for a self-hosted Draft instance.  |
+| `FOUNDRY_BIN`     | no       | `foundry` on `PATH`, then `~/.local/bin` | Where the `foundry` CLI is.          |
 
 **The `DRAFT_API_KEY` / `DRAFT_API_URL` names are still accepted** and are
 not going away. `FOUNDRY_*` wins when both are set; otherwise `DRAFT_*` is
@@ -283,46 +283,65 @@ runs, and is fully best-effort — silent and harmless when `FOUNDRY_API_KEY`
 isn't set. (Codex and Hermes have no equivalent Stop-hook mechanism, so
 this safety net is Claude-Code-specific for now.)
 
-## Agent Key Registry (`/foundry:agents`)
+## Signing in (`/foundry:start`)
 
-Instead of exporting a `FOUNDRY_API_KEY` by hand, you can run the **Foundry
-Agent Registry** daemon (`foundry daemon`, a separate resident local
-process) and let it broker keys to your agents. It holds your Foundry login
-and owns the server-side lease calls; the plugin only talks to its local
-loopback IPC — it never sees an operator token.
+```sh
+curl -fsSL https://dl.foundryworks.dev/install.sh | sh   # the foundry CLI, v0.2.0+
+foundry login                                            # once per machine
+```
 
-Flow: with the daemon running and `FOUNDRY_API_KEY` **unset**, `/foundry:agents`
-lists the keys you may lease (grouped by project, marked available / in use,
-`[PROD]` flagged), you pick one, and the plugin claims it. The claim records
-a session-local lease (`~/.foundry/active-lease.json`, honoring
-`$FOUNDRY_HOME`); `/foundry:queue` / `/foundry:work` / `/foundry:watch` then resolve
-the credential from that lease and operate as the claimed agent. The daemon
-auto-heartbeats the lease; a `SessionEnd` hook releases it on exit (and the
-server's idle auto-release is the backstop).
+Then in Claude Code, `/foundry:start`. The plugin lists your projects and
+the project's agents (who's free, and who holds the rest: "held by Steve on
+mbp-2, 3 min ago"), and claims the one you pick. Every `mcp__foundry__*` tool
+then works as that agent straight away, with no restart.
 
-**Backward compatible:** if `FOUNDRY_API_KEY` is set in the environment, the
-registry flow is skipped entirely — everything works exactly as before.
+How it works:
 
-The broker client is `scripts/foundry-registry.js` (Node, zero-dependency),
-which speaks the daemon's documented local IPC (`/keys`, `/claim`,
-`/leases/{id}/{usage,release}`). See the Foundry Agent Registry repo for the
-daemon itself.
+- The MCP server runs `foundry lease claim --session-pid <claude pid>` (tools
+  `foundry_status`, `foundry_projects`, `foundry_agents`, `foundry_claim`,
+  `foundry_release`). The CLI keeps your own sign-in to itself; only the
+  agent's lease token reaches the plugin, and no tool result contains it.
+- The lease is written to `~/.foundry/sessions/<claude pid>.json`. Both MCP
+  servers (`foundry` and `draft`), the Bash tool's shell and the hooks are
+  children of that Claude Code process, so they all find it by walking up
+  their parent processes. Two sessions on one machine have different files,
+  so they can work as different agents.
+- An agent is held by one session at a time. Picking one someone else holds
+  is refused and names them; your own other session, or anyone's if you're a
+  project admin, can be taken over.
+- The server that claimed heartbeats the lease every 5 minutes, re-claims it
+  once if it's lost (a laptop that slept past the 15-minute timeout), and
+  releases it when the session ends. The `SessionEnd` hook releases it too.
+  If both miss, Foundry frees the agent after 15 idle minutes. To release by
+  hand: `foundry lease status`, then `foundry lease release --session-pid`
+  with that session's pid.
+- `~/.foundry/recent.json` remembers the last project and agent per repo, so
+  the next `/foundry:start` there is one confirmation.
+
+Credentials, in order: `FOUNDRY_API_KEY` (or `DRAFT_API_KEY`); this session's
+agent; the old machine-wide `~/.foundry/active-lease.json` from the daemon flow,
+with a notice (kept for one release). Scripts get the same credential with
+`node scripts/foundry-registry.js resolve`. The `foundry daemon` still works
+but nothing needs it.
 
 ## Layout
 
 ```
 .claude-plugin/plugin.json   plugin manifest (declares the MCP server)
 hooks/hooks.json             SessionStart + Stop + SessionEnd hook wiring
-scripts/session-init.sh      SessionStart script (silent unless FOUNDRY_API_KEY or a daemon is present)
-scripts/session-end.sh       SessionEnd hook — releases a claimed registry lease
+scripts/session-init.sh      SessionStart script (silent unless a key or the foundry CLI is present)
+scripts/session-end.sh       SessionEnd hook — releases this session's agent
 scripts/reconcile-tokens.sh  Stop hook — launches the token-spend reconciler
-scripts/foundry-registry.js  Agent Key Registry broker client (talks to the local daemon)
+scripts/foundry-registry.js  `resolve` / `release` for this session's credential (+ the old daemon client)
+scripts/test-lease.js        /foundry:start end to end, with the real foundry CLI
 mcp/draft-mcp.js             zero-dependency MCP server wrapping the Draft API
+mcp/lease.js                 credential resolution and the session's agent lease
 skills/queue/SKILL.md        /foundry:queue   — read-only queue view
 skills/work/SKILL.md         /foundry:work    — drain the queue once
 skills/watch/SKILL.md        /foundry:watch   — drain + poll for new work
 skills/refresh/SKILL.md      /foundry:refresh — re-pull the workflow context
-skills/agents/SKILL.md       /foundry:agents  — pick + claim a key from the registry
+skills/start/SKILL.md        /foundry:start   — pick a project and an agent
+skills/agents/SKILL.md       /foundry:agents  — alias for /foundry:start
 ```
 
 ## License

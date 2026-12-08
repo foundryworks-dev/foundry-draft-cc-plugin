@@ -14,12 +14,9 @@ re-loads the context.
 
 ## Configuration
 
-The MCP server reads its config from the environment:
-
-- `FOUNDRY_API_KEY` (required) — the workspace agent API key. If a tool
-  call reports it's unset, tell the user to export it and stop.
-- `FOUNDRY_API_URL` (optional) — defaults to
-  `https://app.foundryworks.dev`.
+The MCP tools use `FOUNDRY_API_KEY` if it is set, otherwise the agent this
+session picked with `/foundry:start`. If a tool reports "No Foundry agent
+selected", tell the user to run `/foundry:start` and stop.
 
 ## Steps
 
