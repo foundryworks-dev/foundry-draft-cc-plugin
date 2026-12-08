@@ -1,5 +1,23 @@
 # Changelog
 
+## 0.13.0 (unreleased; ships with #699)
+
+- **`/foundry:start` (Agent sign-in v2, #699).** Pick a project, then an
+  agent, then optionally the watch loop. No API key: the plugin signs the
+  session in through the `foundry` CLI (v0.2.0+) and your `foundry login`.
+  Five new tools drive it: `foundry_status`, `foundry_projects`,
+  `foundry_agents`, `foundry_claim`, `foundry_release`.
+- The MCP tools use the session's agent right after the claim, with no
+  restart. Credential order: `FOUNDRY_API_KEY`, then this session's agent,
+  then the legacy `active-lease.json` (with a notice).
+- One lease per session, in `~/.foundry/sessions/<claude pid>.json`, so two
+  sessions can work as two agents. The claiming server heartbeats it,
+  re-claims it once after a 401, and releases it on exit.
+- `/foundry:agents` is now an alias for `/foundry:start`. SessionStart points
+  to `/foundry:start` instead of the daemon; SessionEnd releases only this
+  session's agent (it used to release the machine-wide lease). The Stop hook's
+  token reconcile now works for signed-in agents too.
+
 ## 0.12.0 (unreleased; ships with #688)
 
 - **Acceptance criteria (#688).** `create_story` takes an optional
