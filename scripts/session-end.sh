@@ -1,18 +1,16 @@
 #!/usr/bin/env bash
-# SessionEnd hook for the Foundry/Draft plugin (#194).
+# SessionEnd hook for the Foundry/Draft plugin.
 #
-# Releases any agent key this session claimed from the local registry daemon,
-# so it frees up promptly for the next agent instead of waiting out the server's
-# idle auto-release. Fully best-effort and silent:
-#   - Does nothing if no key was claimed (no active-lease.json).
-#   - Does nothing if node is unavailable.
-#   - The daemon/server idle auto-release is the backstop if this doesn't run.
+# Releases the agent THIS session signed in as (/foundry:start, #699), so it
+# frees up at once instead of after the server's 15-minute idle timeout. The
+# MCP server already releases on exit; this is the backstop. Other sessions on
+# the machine keep their agents: the lease file is found by walking up from
+# this hook to the Claude Code process, whose pid names it.
+#
+# Fully best-effort and silent: nothing to do without node or a lease, and the
+# server's idle timeout is the backstop if this doesn't run.
 set -uo pipefail
 
-FOUNDRY_ROOT="${FOUNDRY_HOME:-$HOME/.foundry}"
-if [ ! -f "$FOUNDRY_ROOT/active-lease.json" ]; then
-  exit 0
-fi
 if ! command -v node >/dev/null 2>&1; then
   exit 0
 fi
